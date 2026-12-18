@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>Office preview</title>
+<style>html,body{height:100%;margin:0;background:#0b0b0e;color:#f4f4f6;font:16px/1.5 system-ui}body{display:grid;place-items:center}main{text-align:center;margin:auto;padding:20px;max-width:25em}small{color:#ff924d;letter-spacing:.15em}p{color:#cbcad3}h2{font-weight:580;margin:8px 0}button{font:inherit;border:0;border-radius:10px;background:#ff853a;color:#111;padding:10px 22px;cursor:pointer}</style></head>
+<body><main><small>OFFICE PREVIEW</small><h2>Opening preview…</h2><p></p><button hidden>Try again</button></main>
+<script>
+(async()=>{
+ const limit=1797802980000;
+ const msg=(head,text,again=false)=>{
+ document.querySelector("h2").textContent=head;document.querySelector("p").textContent=text;
+ const b=document.querySelector("button");b.hidden=!again;b.onclick=()=>location.reload()
+ };
+ const expired=()=>msg("Preview closed","The 48-hour review period is over.");
+ if(Date.now()>=limit)return expired();
+ const keyText=location.hash.slice(1);
+ if(!/^[\w-]{43}$/.test(keyText))return msg('Full link required','Open the complete link from the original message, including the part after #.');
+ if(!globalThis.crypto?.subtle)return msg('Open in Safari or Chrome','This preview needs a secure browser connection.');
+ try {
+ const data=await fetch('./preview.bin',{cache:'no-store',referrerPolicy:'no-referrer'});
+ if(!data.ok)throw Error('missing');
+ const buf=new Uint8Array(await data.arrayBuffer());
+ const secret=Uint8Array.from(atob(keyText.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0));
+ const key=await crypto.subtle.importKey('raw',secret,'AES-GCM',false,['decrypt']);
+ const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.slice(0,12)},key,buf.slice(12));
+ if(Date.now()>=limit)return expired();
+ const html=new TextDecoder().decode(bytes);
+ document.open();document.write(html);document.close();
+ }catch(e){msg('Unable to open preview','Check that the entire link was copied and you’re online.',true)}
+})();
+</script></body></html>

@@ -1,0 +1,74 @@
+name: Temporary preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '43 21 20 12 *'
+    - cron: '3 22 20 12 *'
+    - cron: '13 23 20 12 *'
+    - cron: '43 2 21 12 *'
+permissions: {}
+concurrency:
+  group: preview-site
+  cancel-in-progress: false
+jobs:
+  package:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      retired: ${{ steps.clock.outputs.retired }}
+    steps:
+      - name: Check review deadline
+        id: clock
+        run: |
+          if [ "$(date -u +%s)" -ge 1797802980 ]; then
+            echo 'retired=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'retired=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Read encrypted preview
+        if: steps.clock.outputs.retired == 'false'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Select public files
+        run: |
+          mkdir site
+          printf 'User-agent: *\nDisallow: /\n' > site/robots.txt
+          if [ "${{ steps.clock.outputs.retired }}" = true ]; then
+            printf '%s' '<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width"><title>Closed</title><body style="background:#101013;color:#fff;font:18px system-ui;display:grid;place-items:center;height:90vh">This preview has ended.</body>' > site/index.html
+          else
+            cp index.html preview.bin site/
+          fi
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        with:
+          path: site
+          retention-days: 1
+  deploy:
+    needs: package
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
+  finish:
+    needs: [package, deploy]
+    if: needs.package.outputs.retired == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Stop retries after successful retirement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/preview.yml/disable"
